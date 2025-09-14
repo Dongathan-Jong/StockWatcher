@@ -6,22 +6,24 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 
-#define buttonPin 18
-
-int counter = 0;
-
 const char* ssid     = "HackTheNorth";
-const char* password = "HTN2025!";
+const char* password = "";
 
-const char* apiKey = "INDH7BWDWUDVW9TN";
-const char* symbol = "OPEN";
+const char* apiKey = ""; 
+String symbol = "DIS";
+String finalString = "";
 
-String serverName = String("https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=") 
-                    + symbol 
-                    + "&apikey=" 
-                    + apiKey;
+uint16_t tempWidth;
+uint16_t tempHeight;
+int16_t tempOne;
+int16_t tempTwo;
+int xCoord;
 
 Adafruit_ST7735 tft = Adafruit_ST7735(17, 4, 2, 15, 16);
+
+String finnHubURL(String sym) {
+  return String("https://finnhub.io/api/v1/quote?symbol=") + sym + "&token=" + apiKey;
+}
 
 void setup() {
   Serial.begin(115200);
@@ -29,11 +31,11 @@ void setup() {
   tft.setRotation(1);
   tft.fillScreen(ST77XX_BLACK);
   tft.setTextWrap(false);
-  tft.setTextSize(1);
+  tft.setTextSize(2);
   tft.setCursor(0, 0);
   tft.setTextColor(ST77XX_WHITE);
-  tft.println("TFT Initialized!");
-
+  tft.println("tft init");
+  
   delay(1000);
 
   WiFi.begin(ssid, password);
@@ -45,67 +47,93 @@ void setup() {
   Serial.println(" connected!");
 }
 
-void loop() 
-{
-  counter++;
-  delay(500);
-  
-}
-
-void sendrequest()
-{
+void loop() {
   if (WiFi.status() == WL_CONNECTED) {
     HTTPClient http;
+    String serverName = finnHubURL(symbol);
     http.begin(serverName);
     int httpResponseCode = http.GET();
 
     if (httpResponseCode > 0) {
       String payload = http.getString();
+      Serial.println(payload); 
 
-      StaticJsonDocument<1024> doc; 
+      StaticJsonDocument<256> doc;
       auto err = deserializeJson(doc, payload);
       if (!err) {
-        const char* priceString   = doc["Global Quote"]["05. price"];
-        const char* changeString  = doc["Global Quote"]["09. change"];
-        const char* percentString = doc["Global Quote"]["10. change percent"];
+        float currentPrice = doc["c"];   
+        float prevClose    = doc["pc"];  
 
-        if (priceString && changeString && percentString) {
-          Serial.print(symbol);
-          Serial.print(" price: $");
-          Serial.print(priceString);
-
-          Serial.print("  Change: ");
-          Serial.print(changeString);
-
-          Serial.print(" (");
-          Serial.print(percentString);
-          Serial.println(")");
-
-          tft.fillScreen(ST77XX_BLACK);
-          tft.setCursor(0, 0);
-          tft.setTextSize(2);
-          tft.setTextColor(ST77XX_WHITE);
-          tft.print(symbol);
-          tft.print(": $");
-          tft.println(priceString);
-
-          float changeVal = atof(changeString);
-          if (changeVal >= 0) {
-            tft.setTextColor(ST77XX_GREEN);
-          } else {
-            tft.setTextColor(ST77XX_RED);
-          }
-          tft.print(changeString);
-          tft.print(" (");
-          tft.print(percentString);
-          tft.println(")");
-        } else {
+        float change = currentPrice - prevClose;
+        float pctChange = 0;
+        if (prevClose != 0) {
+          pctChange = (change / prevClose) * 100.0;
         }
+
+        char priceBuf[20];
+        char changeBuf[20];
+        char pctBuf[20];
+        dtostrf(currentPrice, 0, 2, priceBuf);
+        dtostrf(change, 0, 2, changeBuf);
+        dtostrf(pctChange, 0, 2, pctBuf);
+
+        Serial.print(symbol);
+        Serial.print(" price: $");
+        Serial.print(priceBuf);
+        Serial.print("  Change: ");
+        Serial.print(changeBuf);
+        Serial.print(" (");
+        Serial.print(pctBuf);
+        Serial.println("%)");
+
+        tft.fillScreen(ST77XX_BLACK);
+        tft.setCursor(40, 10);
+        tft.setTextSize(2);
+        tft.setTextColor(ST77XX_WHITE);
+        
+        tft.getTextBounds("DISNEY", 0, 0, &tempOne, &tempTwo, &tempWidth, &tempHeight);
+        xCoord = (160 - tempWidth) / 2;
+        tft.setCursor(xCoord, 10);
+        tft.print("DISNEY");
+        tft.setCursor(30,40);
+        tft.print("$");
+        tft.getTextBounds(priceBuf, 0, 0, &tempOne, &tempTwo, &tempWidth, &tempHeight);
+        xCoord = (160 - tempWidth) / 2;
+        tft.setCursor(xCoord, 40);
+        tft.println(priceBuf);
+
+        if (change >= 0) {
+          tft.setTextColor(ST77XX_GREEN);
+          tft.setCursor(0,100);
+          tft.setTextSize(1);
+          tft.write("Yes! The new movie has been released!");
+        } else {
+          tft.setTextColor(ST77XX_RED);
+          tft.setCursor(5,100);
+          tft.setTextSize(1);
+          tft.println("No, the new movie has not ");
+          tft.write("been released");
+
+        }
+        tft.setTextSize(1);
+
+        tft.setCursor(35,80);
+        tft.print(changeBuf);
+        tft.print(" (");
+        tft.print(pctBuf);
+        tft.println("%)");
       } else {
+        Serial.print("JSON parse error: ");
+        Serial.println(err.c_str());
       }
     } else {
+      Serial.print("Error on HTTP request: ");
+      Serial.println(httpResponseCode);
     }
     http.end();
   } else {
+    Serial.println("WiFi disconnected");
   }
+
+  delay(60000); 
 }
